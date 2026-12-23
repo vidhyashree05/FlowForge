@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlowForge</title>
+<style>:root{color-scheme:light dark}body{font:15px/1.5 "Segoe UI",sans-serif;max-width:880px;margin:auto;padding:16px;border-top:6px solid #c2580a}
+table{width:100%;border-collapse:collapse}td{padding:5px;border-bottom:1px solid #8885}button,input,textarea{font:inherit;padding:4px 8px}textarea{width:100%;box-sizing:border-box}pre{white-space:pre-wrap}</style>
+<h1>FlowForge</h1><p id="s"></p><h2>Workflows</h2><table id="w"></table>
+<h3 id="ft">New workflow</h3><p><input id="n" placeholder="Name"></p><p>One task per line: name, type (ok, sleep or fail), then dependencies</p>
+<textarea id="t" rows="4">extract ok
+transform sleep extract
+load ok transform</textarea><button onclick="save()">Save workflow</button>
+<h2>Jobs</h2><table id="j"></table><pre id="d"></pre>
+<h2>Data pipeline</h2><input type="file" id="f" accept=".csv"> <button onclick="up()">Clean CSV</button><p id="r"></p><div id="p" style="overflow:auto"></div><a id="a" download="cleaned.csv"></a>
+<script>
+let S,edit=null;const $=i=>document.getElementById(i),esc=x=>String(x).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+async function api(u,method='POST',body={}){const o={method};if(method!='GET'){o.headers={'Content-Type':'application/json'};o.body=JSON.stringify(body)}
+const r=await fetch(u,o),d=await r.json();if(!r.ok){alert(d.error);throw d}return d}
+async function load(){S=await api('/api/state','GET');const c=S.counts,ok=c.completed||0,bad=c.failed||0;
+$('s').textContent=`Workflows: ${S.workflows.length}, running: ${c.running||0}, completed: ${ok}, failed: ${bad}, success rate: ${ok+bad?Math.round(100*ok/(ok+bad))+'%':'none yet'}`;
+$('w').innerHTML=S.workflows.map(w=>`<tr><td>${esc(w.name)}<td><button onclick="run(${w.id},1)">Run urgent</button> <button onclick="run(${w.id},5)">Run</button> <button onclick="ed(${w.id})">Edit</button> <button onclick="del(${w.id})">Delete</button>`).join('')||'<tr><td>No workflows yet. Save one below.';
+$('j').innerHTML=S.jobs.map(j=>`<tr><td>Job ${j.id}<td>${j.status}<td>attempts: ${j.attempts}<td><button onclick="show(${j.id})">Logs</button>${j.status=='failed'?` <button onclick="fix(${j.id})">Diagnose</button>`:''}`).join('')||'<tr><td>No jobs yet. Run a workflow.'}
+function show(i){const j=S.jobs.find(x=>x.id==i);$('d').textContent=j.log+(j.analysis||'')}
+async function save(){const tasks=$('t').value.trim().split('\n').map(l=>{const[name,type,...deps]=l.trim().split(/\s+/);return{name,type,deps}});
+await api('/api/workflows'+(edit?'/'+edit:''),edit?'PUT':'POST',{name:$('n').value,tasks});edit=null;$('n').value='';$('ft').textContent='New workflow';load()}
+function ed(i){const w=S.workflows.find(x=>x.id==i);edit=i;$('n').value=w.name;$('ft').textContent='Edit workflow';$('t').value=JSON.parse(w.tasks).map(t=>[t.name,t.type,...t.deps].join(' ')).join('\n')}
+async function del(i){if(confirm('Delete workflow?')){await api('/api/workflows/'+i,'DELETE');load()}}
+async function run(i,priority){await api(`/api/workflows/${i}/run`,'POST',{priority});load()}
+async function fix(i){const d=await api(`/api/jobs/${i}/diagnose`);if(confirm(d.analysis+'\n\nApprove a retry?'))await api(`/api/jobs/${i}/retry`,'POST',{approved:true});load()}
+async function up(){const b=new FormData();if($('f').files[0])b.append('file',$('f').files[0]);const r=await fetch('/api/csv',{method:'POST',body:b}),d=await r.json();
+if(!r.ok)return alert(d.error);$('r').textContent=Object.entries(d.report).map(([k,v])=>k.replace('_',' ')+': '+v).join(', ');$('p').innerHTML=d.preview;
+$('a').href=URL.createObjectURL(new Blob([d.csv]));$('a').textContent='Download cleaned CSV'}
+load();setInterval(load,2000)
+</script>
