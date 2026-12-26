@@ -1,0 +1,15 @@
+﻿services:
+  app:
+    build: .
+    container_name: flowforge
+    ports:
+      - "5000:5000"
+    environment:
+      FLOWFORGE_DB: /data/flowforge.db
+      JOB_TIMEOUT: "30"
+    volumes:
+      - flowforge_data:/data
+    restart: unless-stopped
+
+volumes:
+  flowforge_data:
